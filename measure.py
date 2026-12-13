@@ -1,85 +1,102 @@
-import ipaddress
-import json
-import time
-import re
+#!/usr/bin/env python3
+"""measure.py : mesure le RTT de chaque lien edge -> ISP.
 
-from constants import *
-from scapy.all import sr1
-from scapy.layers.inet import IP, TCP
+Pour chaque edge, ping chaque voisin ISP depuis l'IP de l'edge sur ce lien.
+
+Sortie (decide.py) :
+    {"RTT_<time>": {"<ip source côté edge>": [rtt1, rtt2, ...], ...}}
+    Un paquet perdu donne None dans la liste.
+
+Deux modes :
+    - ssh (défaut, depuis le conteneur controller) : ssh root@<ip mgmt de l'edge>
+    - docker (--docker, depuis la machine qui héberge le lab) : docker exec
+
+Usage :
+    python3 measure.py | python3 decide.py
+    python3 measure.py --docker -n 5
+"""
+import argparse
+import json
+import re
+import shlex
+import time
+
+from constants import BATCH_SIZE, INTENT_FILE, docker_exec, ssh_exec
 
 with INTENT_FILE.open() as file:
     data = json.load(file)
 
-ping_match = re.compile(
-    r"round-trip min/avg/max = ([\d.]+)/([\d.]+)/([\d.]+) ms"
-).search
+ASN = data["AS"]
+IPS = data["IP"]
 
-def get_router_ips() -> list[ipaddress.IPv4Address]:
-    # get all ips from the intent.json
-    ips = set()
-
-    for as_data in data.values():
-        for router, interfaces in as_data.items():
-            if router == "controller" : continue
-
-            for interface in interfaces:
-                ips.add(ipaddress.ip_interface(interface).ip)
-
-    return list(ips)
-
-def send_rtt_probe(ip:ipaddress.IPv4Address, n:int) -> dict[str, list[float]]:
-    # sends a TCP probe and measures its RTT
-    results = []
-
-    for _ in range(n):
-        packet = IP(dst=str(ip)) / TCP(
-            dport=PROBE_PORT,
-            flags="S"
-        )
-
-        start = time.perf_counter()
-
-        _ = sr1(packet, timeout=2, verbose=False)
-
-        rtt = (time.perf_counter() - start) * 1000
-        results.append(round(rtt, 3))
-
-    return {str(ip): results}
-
-def get_source_ip(source:str, destimation_ip:str):
-    ips = data["IP"]
-    destination_name = ips[source][destimation_ip]
-    source_ip = ""
-    for key, value in ips[destimation_ip].items():
-        if value == destination_name:
-            source_ip = key
-    return source_ip
+# Une ligne par réponse reçue : "64 bytes from 10.0.1.1: seq=0 ttl=64 time=0.611 ms"
+# Permet de récupérer le numéro de séquence et le RTT. Les paquets perdus n'ont pas de ligne.
+REPLY = re.compile(r"seq=(\d+) .*time=([\d.]+) ms")
 
 
-def send_full_rtt_probe(batch_size: int, isSsh:bool=False):
+def peer_ip(router: str, peer: str) -> str | None:
+    """IP de 'peer' sur le lien qui le relie à 'router'."""
+    return next((c.split("/")[0] for c, r in IPS.get(peer, {}).items() if r == router), None)
+
+
+def mgmt_ip(router: str) -> str:
+    """IP de l'edge sur son lien vers le controller (ex. edge-a -> 1.1.1.1)."""
+    return next(c.split("/")[0] for c, peer in IPS[router].items() if peer == "controller")
+
+
+def wan_links(router: str) -> list[tuple[str, str]]:
+    """(IP source sur l'edge, IP du voisin ISP) pour chaque lien vers un routeur BGP.
+
+    Exclut le lien controller et la loopback, qui ne sont pas des chemins WAN.
+    """
+    links = []
+    for cidr, peer in IPS[router].items():
+        if peer in ("controller", "loopback") or peer not in ASN:
+            continue
+        dst = peer_ip(router, peer)
+        if dst:
+            links.append((cidr.split("/")[0], dst))
+    return links
+
+
+def parse_ping(output: str, count: int) -> list[float | None]:
+    """Un RTT par paquet envoyé, None pour chaque paquet perdu."""
+    rtts = [None] * count
+    for seq, rtt in REPLY.findall(output):
+        if int(seq) < count:
+            rtts[int(seq)] = float(rtt)
+    return rtts
+
+
+def ping_from(router: str, src: str, dst: str, count: int, use_docker: bool) -> list[float | None]:
+    args = ["ping", "-I", src, "-c", str(count), "-W", "2", dst]
+    if use_docker:
+        result = docker_exec(router, *args, check=False)
+    else:
+        result = ssh_exec(mgmt_ip(router), shlex.join(args), check=False)
+    return parse_ping(result.stdout, count)
+
+
+def send_full_rtt_probe(batch_size: int = BATCH_SIZE, use_docker: bool = False) -> dict:
     name = f"RTT_{time.time()}"
     measurements = {name: {}}
 
-    ips = data["IP"]
-
-    for source, destinations in ips.items():
-        if not source.startswith("edge"): continue
-
-        for destination_ip in destinations:
-            # Remove CIDR notation
-            destination_ip = destination_ip.split("/")[0]
-            measurements[name].setdefault(destination_ip, [])
-
-            for _ in range(batch_size // 2):
-                output = ping(source, destination_ip, isSsh, get_source_ip(source, destination_ip))
-                match = ping_match(output)
-
-                if match:
-                    min_rtt, _, max_rtt = map(float, match.groups())
-                    measurements[name][destination_ip].extend(
-                        [min_rtt, max_rtt]
-                    )
+    for router in IPS:
+        if not router.startswith("edge"):
+            continue
+        for src, dst in wan_links(router):
+            measurements[name][src] = ping_from(router, src, dst, batch_size, use_docker)
 
     return measurements
 
-    
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("-n", "--count", type=int, default=BATCH_SIZE, help="pings par lien")
+    p.add_argument("--docker", action="store_true", help="docker exec au lieu de ssh")
+    args = p.parse_args()
+    print(json.dumps(send_full_rtt_probe(args.count, args.docker), indent=2))
+
+
+if __name__ == "__main__":
+    main()

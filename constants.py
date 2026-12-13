@@ -1,7 +1,8 @@
 import subprocess
+import sys
 from pathlib import Path
 
-INTENT_FILE = Path("intent.json")
+INTENT_FILE = Path(__file__).resolve().parent / "intent.json"
 RTT_FILE = Path("data/rtt.json")
 PROBE_PORT = 179
 TIME_BETWEEN_PROBE = 5
@@ -14,7 +15,7 @@ TOPO = f"{LAB}.clab.yml"
 
 def run(cmd, check=True):
     """Run a command and return its output."""
-    print(">", " ".join(cmd))
+    print(">", " ".join(cmd), file=sys.stderr)
     return subprocess.run(
         cmd,
         check=check,
@@ -32,9 +33,10 @@ def docker_exec(node, *args, check=True):
         check=check,
     )
 
-def ssh_exec(node, command, check=True):
+def ssh_exec(ip, command, check=True):
     return run(
-        ["ssh", node, command],
+        ["ssh", "-o", "StrictHostKeyChecking=no", "-o", "BatchMode=yes",
+         "-o", "ConnectTimeout=5", f"root@{ip}", command],
         check=check,
     )
 

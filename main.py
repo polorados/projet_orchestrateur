@@ -8,4 +8,4 @@ if __name__ == "__main__":
     while True:
 
         time.sleep(TIME_BETWEEN_PROBE)
-        measures = measure.send_full_rtt_probe(BATCH_SIZE, True)
+        measures = measure.send_full_rtt_probe(BATCH_SIZE)
