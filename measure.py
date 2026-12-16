@@ -6,6 +6,7 @@ Pour chaque edge, ping chaque voisin ISP depuis l'IP de l'edge sur ce lien.
 Sortie (decide.py) :
     {"RTT_<time>": {"<ip source côté edge>": [rtt1, rtt2, ...], ...}}
     Un paquet perdu donne None dans la liste.
+    Un edge injoignable (ssh/docker en échec) est absent : on ne sait rien de ses liens.
 
 Deux modes :
     - ssh (défaut, depuis le conteneur controller) : ssh root@<ip mgmt de l'edge>
@@ -19,6 +20,7 @@ import argparse
 import json
 import re
 import shlex
+import sys
 import time
 
 from constants import BATCH_SIZE, INTENT_FILE, docker_exec, ssh_exec
@@ -68,12 +70,20 @@ def parse_ping(output: str, count: int) -> list[float | None]:
     return rtts
 
 
+class EdgeUnreachable(Exception):
+    """Le ping n'a pas pu être lancé sur l'edge (à ne pas confondre avec une perte)."""
+
+
 def ping_from(router: str, src: str, dst: str, count: int, use_docker: bool) -> list[float | None]:
     args = ["ping", "-I", src, "-c", str(count), "-W", "2", dst]
     if use_docker:
         result = docker_exec(router, *args, check=False)
     else:
         result = ssh_exec(mgmt_ip(router), shlex.join(args), check=False)
+    # Dès que ping démarre il affiche "PING ...", même si le lien est coupé.
+    # Le code retour ne suffit pas : 1 = paquets perdus OU conteneur absent.
+    if not result.stdout.startswith("PING "):
+        raise EdgeUnreachable(result.stderr.strip() or f"code retour {result.returncode}")
     return parse_ping(result.stdout, count)
 
 
@@ -84,8 +94,13 @@ def send_full_rtt_probe(batch_size: int = BATCH_SIZE, use_docker: bool = False) 
     for router in IPS:
         if not router.startswith("edge"):
             continue
-        for src, dst in wan_links(router):
-            measurements[name][src] = ping_from(router, src, dst, batch_size, use_docker)
+        try:
+            rtts = {src: ping_from(router, src, dst, batch_size, use_docker)
+                    for src, dst in wan_links(router)}
+        except EdgeUnreachable as e:
+            print(f"[{router}] injoignable, ignoré : {e}", file=sys.stderr)
+            continue
+        measurements[name].update(rtts)
 
     return measurements
 

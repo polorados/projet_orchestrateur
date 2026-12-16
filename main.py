@@ -1,11 +1,26 @@
+"""main.py : boucle measure -> decide -> configure, à lancer dans le conteneur controller."""
 import time
 
-import measure
-from constants import *
+from configure import configure
+from constants import BATCH_SIZE, TIME_BETWEEN_PROBE
+from decide import decide, preferred
+from measure import send_full_rtt_probe
+
+
+def step(current: dict) -> None:
+    """Un tour de boucle. current : {routeur: voisin préféré déjà appliqué}, mis à jour."""
+    decisions = decide(send_full_rtt_probe(BATCH_SIZE), current)
+
+    # Ne configure que ce qui change : chaque passage relance un soft reset BGP
+    changes = {r: n for r, n in decisions.items() if preferred(n) != current.get(r)}
+    for router in configure(changes):
+        new = preferred(changes[router])
+        print(f"[{router}] lien préféré : {current.get(router)} -> {new}", flush=True)
+        current[router] = new  # seulement si appliqué, sinon on réessaie au tour suivant
+
 
 if __name__ == "__main__":
-
+    current = {}
     while True:
-
+        step(current)
         time.sleep(TIME_BETWEEN_PROBE)
-        measures = measure.send_full_rtt_probe(BATCH_SIZE)

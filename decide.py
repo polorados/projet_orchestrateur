@@ -23,6 +23,10 @@ from pathlib import Path
 PREF_BEST = 200
 PREF_OTHER = 100
 
+# On ne quitte le lien actuel que si le nouveau est nettement meilleur (les deux à la fois)
+MIN_GAIN_MS = 1.0
+MIN_GAIN_RATIO = 0.20
+
 INTENT = Path(__file__).resolve().parent / "intent.json"
 
 
@@ -63,7 +67,29 @@ def mean_rtt(rtts: list) -> float:
     return sum(ok) / len(ok) if ok else float("inf")
 
 
-def decide(measures: dict) -> dict:
+def choose(links: list, current: str | None) -> str:
+    """Voisin à préférer parmi links = [(rtt moyen, voisin), ...].
+
+    Garde 'current' sauf si le meilleur lien gagne au moins MIN_GAIN_MS et MIN_GAIN_RATIO.
+    """
+    best_rtt, best_ip = min(links)
+    current_rtt = next((rtt for rtt, ip in links if ip == current), None)
+    if current_rtt is None or current_rtt == float("inf"):
+        return best_ip  # pas de choix précédent, ou lien actuel mort
+    gain = current_rtt - best_rtt
+    if gain >= MIN_GAIN_MS and gain >= MIN_GAIN_RATIO * current_rtt:
+        return best_ip
+    return current
+
+
+def preferred(neighbors: list) -> str:
+    """Voisin préféré dans la décision d'un routeur."""
+    return next(n["neighbor"] for n in neighbors if n["local_pref"] == PREF_BEST)
+
+
+def decide(measures: dict, current: dict | None = None) -> dict:
+    """current : {routeur: voisin actuellement préféré}. Sans lui, pas de seuil."""
+    current = current or {}
     groups = {}
     for ip, rtts in latest(measures).items():
         if ip not in NEIGHBORS:
@@ -74,10 +100,10 @@ def decide(measures: dict) -> dict:
 
     decisions = {}
     for router, links in groups.items():
-        best_rtt, best_ip = min(links)
-        if best_rtt == float("inf"):
+        if min(links)[0] == float("inf"):
             print(f"[{router}] aucun lien ne répond : local-prefs inchangées", file=sys.stderr)
             continue
+        best_ip = choose(links, current.get(router))
         decisions[router] = [
             {"neighbor": ip, "local_pref": PREF_BEST if ip == best_ip else PREF_OTHER}
             for _, ip in sorted(links, key=lambda x: x[1])

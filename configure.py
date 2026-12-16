@@ -28,7 +28,8 @@ def mgmt_ip(ips: dict, router: str) -> str:
     return next(c.split("/")[0] for c, peer in ips[router].items() if peer == "controller")
 
 
-def vtysh(router: str, ip: str, commands: list) -> None:
+def vtysh(router: str, ip: str, commands: list) -> bool:
+    """Exécute les commandes sur le routeur, retourne True si tout est passé."""
     remote = ["vtysh"]
     for c in commands:
         remote += ["-c", c]
@@ -39,9 +40,12 @@ def vtysh(router: str, ip: str, commands: list) -> None:
         print(f"[{router}] erreur : {res.stderr.strip()}", file=sys.stderr)
     else:
         print(f"[{router}] OK")
+    return res.returncode == 0
 
 
-def configure(decisions: dict) -> None:
+def configure(decisions: dict) -> set:
+    """Applique les décisions, retourne les routeurs configurés avec succès."""
+    done = set()
     intent = json.loads(INTENT.read_text())
     asn, ips = intent["AS"], intent["IP"]
     for router, neighbors in decisions.items():
@@ -57,10 +61,17 @@ def configure(decisions: dict) -> None:
                 "exit",
             ]
         cmds += [f"router bgp {asn[router]}", "address-family ipv4 unicast"]
-        cmds += [f"neighbor {n['neighbor']} route-map LP-{n['neighbor']} in"
-                 for n in neighbors]
+        for n in neighbors:
+            cmds += [
+                # Garde une copie des routes reçues : sans elle, le soft reset les redemande
+                # au voisin, qui ne peut pas répondre si le lien est coupé
+                f"neighbor {n['neighbor']} soft-reconfiguration inbound",
+                f"neighbor {n['neighbor']} route-map LP-{n['neighbor']} in",
+            ]
         cmds += ["end", "clear ip bgp * soft in"]
-        vtysh(router, mgmt_ip(ips, router), cmds)
+        if vtysh(router, mgmt_ip(ips, router), cmds):
+            done.add(router)
+    return done
 
 
 def main():
