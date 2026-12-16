@@ -9,6 +9,15 @@ from measure import send_full_rtt_probe
 
 def step(current: dict) -> None:
     """Un tour de boucle. current : {routeur: voisin préféré déjà appliqué}, mis à jour."""
+    """
+    {
+        "edge-a": [
+            {"neighbor": "10.0.1.1", "local_pref": 100},
+            {"neighbor": "10.0.2.1", "local_pref": 200}
+        ],
+        "edge-b": [ ... ]
+    }
+    """
     decisions = decide(send_full_rtt_probe(BATCH_SIZE), current)
 
     # Ne configure que ce qui change : chaque passage relance un soft reset BGP

@@ -87,6 +87,7 @@ def choose(links: list, current: str | None) -> str:
 
 def preferred(neighbors: list) -> str:
     """Voisin préféré dans la décision d'un routeur."""
+    # PREF_BEST = 200
     return next(n["neighbor"] for n in neighbors if n["local_pref"] == PREF_BEST)
 
 
