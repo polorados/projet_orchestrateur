@@ -1,7 +1,7 @@
 import sys
 import time
 
-from config import BGP_CONFIGS, FRR_IMAGE, ROOT, ROUTERS, TOPOLOGY
+from config import BGP_CONFIGS, FRR_IMAGE, PROBE_ROUTES, ROOT, ROUTERS, TOPOLOGY
 
 from constants import TOPO, container, ping, run
 
@@ -235,6 +235,22 @@ def run_tests():
     )
 
     print(result.stdout)
+
+    test_probe_routes()
+
+
+def test_probe_routes():
+    """Chaque sonde edge -> adresse WAN d'un autre edge doit passer par l'ISP prévu."""
+    print("\n>> Probe paths (edge -> other edge's WAN address, via one ISP)")
+
+    for edge, target, gateway, _, other, isp in PROBE_ROUTES:
+        result = docker_exec(
+            edge, "traceroute", "-n", "-q1", "-w1", "-m3", target, check=False
+        )
+        hops = [line.split()[1] for line in result.stdout.splitlines()[1:] if line.split()]
+        ok = hops == [gateway, target]
+        print(f"[{'OK' if ok else 'FAIL':4}] {edge:7} -> {other:7} via {isp}: {' -> '.join(hops)}")
+
 
 def main():
     command = sys.argv[1] if len(sys.argv) > 1 else "up"

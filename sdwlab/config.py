@@ -1,9 +1,11 @@
+import json
+import re
 import sys
 from pathlib import Path
 
 # constants.py est à la racine du dépôt, un niveau au-dessus de sdwlab/
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from constants import LAB
+from constants import INTENT_FILE, LAB
 
 FRR_IMAGE = "quay.io/frrouting/frr:10.0.1"
 HOST_IMAGE = "alpine:latest"
@@ -301,3 +303,50 @@ line vty
 !
 """,
     }
+
+
+# --- Routes de sonde -------------------------------------------------------------
+# Chaque edge joint l'adresse WAN des autres edges par un ISP précis :
+#   ip route <adresse de edge-c côté isp1>/32 <isp1 vu de edge-a> <interface vers isp1>
+# Le trafic réel (LAN -> LAN) ne vise jamais ces adresses : seules les sondes sont concernées.
+# Le /32 statique (distance 1) l'emporte sur la route BGP (/30, distance 20).
+# L'interface est indispensable : sans elle, si le lien tombe, FRR résout la passerelle
+# via la route par défaut de docker (eth0) et la sonde sort par le réseau de management.
+# La route Null0 (distance 250) prend alors le relais : la sonde est perdue, le chemin
+# est vu comme mort au lieu de passer par l'autre ISP.
+
+def interfaces(config: str) -> dict:
+    """IP (sans masque) -> interface, lus dans les blocs 'interface X / ip address Y'."""
+    return {ip.split("/")[0]: name
+            for name, ip in re.findall(r"^interface (\S+)\n ip address (\S+)", config, re.M)}
+
+
+def probe_routes(intent: dict) -> list:
+    """[(edge, cible, passerelle, interface, edge visé, isp), ...] tirés de intent.json."""
+    asn, ips = intent["AS"], intent["IP"]
+    edges = [r for r in ips if r.startswith("edge")]
+
+    def address(router, peer):
+        """IP de 'router' sur son lien vers 'peer'."""
+        return next(c.split("/")[0] for c, p in ips[router].items() if p == peer)
+
+    routes = []
+    for edge in edges:
+        ifaces = interfaces(BGP_CONFIGS[edge])
+        for isp in [p for p in ips[edge].values() if p in asn and p != "controller"]:
+            gateway, iface = address(isp, edge), ifaces[address(edge, isp)]
+            for other in edges:
+                if other != edge:
+                    routes.append((edge, address(other, isp), gateway, iface, other, isp))
+    return routes
+
+
+PROBE_ROUTES = probe_routes(json.loads(INTENT_FILE.read_text()))
+
+for _edge in {r[0] for r in PROBE_ROUTES}:
+    _lines = "".join(
+        f"ip route {target}/32 {gw} {iface}\nip route {target}/32 Null0 250\n"
+        for edge, target, gw, iface, _, _ in PROBE_ROUTES if edge == _edge
+    )
+    assert BGP_CONFIGS[_edge].count("\nline vty\n") == 1
+    BGP_CONFIGS[_edge] = BGP_CONFIGS[_edge].replace("\nline vty\n", "\n" + _lines + "!\nline vty\n")
