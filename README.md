@@ -64,3 +64,24 @@ decide → configure: decisions
   ],
   "edge-b": [ ... ]
 }
+
+
+## TODO
+utiliser les nftables pour inspécter les ports et savoir quels ports sont utilisés pour donner des priorités en fonction. 
+
+ex : 
+port:1 pour les alertes
+
+port:90 pour les appels urgent
+port:80 pour les streaming urgents
+port:70 pour les services de l’entreprise
+
+port:900 pour les appels fun
+port:800 pour les streamings funs
+port:700 pour les services non essentiels
+
+
+ISSUES : 
+ - il faut fix le host pour qu’il puisse ping correctement et qu’il ait les tools pour curl, etc...
+ - il faut ajouter le packet pour le filtrage qui s’appelle `nft` sur les images frrouting en utilisant `apk install nft` automatiser ceci
+ - il est possible de mettre des regles de routages pour dropper en fonction des ports !

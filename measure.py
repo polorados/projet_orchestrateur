@@ -61,9 +61,9 @@ def wan_links(router: str) -> list[tuple[str, str]]:
     return links
 
 
-def parse_ping(output: str, count: int) -> list[float | None]:
+def parse_ping(output: str, count: int) -> list[float]:
     """Un RTT par paquet envoyé, None pour chaque paquet perdu."""
-    rtts = [None] * count
+    rtts = [0.0] * count
     for seq, rtt in REPLY.findall(output):
         if int(seq) < count:
             rtts[int(seq)] = float(rtt)
@@ -74,7 +74,7 @@ class EdgeUnreachable(Exception):
     """Le ping n'a pas pu être lancé sur l'edge (à ne pas confondre avec une perte)."""
 
 
-def ping_from(router: str, src: str, dst: str, count: int, use_docker: bool) -> list[float | None]:
+def ping_from(router: str, src: str, dst: str, count: int, use_docker: bool) -> list[float]:
     args = ["ping", "-I", src, "-c", str(count), "-W", "2", dst]
     if use_docker:
         result = docker_exec(router, *args, check=False)
@@ -88,6 +88,15 @@ def ping_from(router: str, src: str, dst: str, count: int, use_docker: bool) -> 
 
 
 def send_full_rtt_probe(batch_size: int = BATCH_SIZE, use_docker: bool = False) -> dict:
+    """
+    {
+        "RTT_1797169315.36": {
+            "10.0.1.2": [0.110, 0.059, 0.069],
+            "10.0.2.2": [0.150, null, 0.061],
+            "10.0.3.2": [0.095, 0.070, 0.126]
+        }
+    }
+    """
     name = f"RTT_{time.time()}"
     measurements = {name: {}}
 
@@ -106,7 +115,10 @@ def send_full_rtt_probe(batch_size: int = BATCH_SIZE, use_docker: bool = False) 
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    if __doc__:
+        p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    else:
+        p = argparse.ArgumentParser()
     p.add_argument("-n", "--count", type=int, default=BATCH_SIZE, help="pings par lien")
     p.add_argument("--docker", action="store_true", help="docker exec au lieu de ssh")
     args = p.parse_args()
