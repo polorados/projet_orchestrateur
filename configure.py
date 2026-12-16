@@ -75,7 +75,10 @@ def configure(decisions: dict) -> set:
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    if __doc__:
+        p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    else:
+        p = argparse.ArgumentParser()
     p.add_argument("input", nargs="?", help="fichier JSON de decide.py (défaut : stdin)")
     args = p.parse_args()
 

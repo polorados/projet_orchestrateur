@@ -23,4 +23,5 @@ if __name__ == "__main__":
     current = {}
     while True:
         step(current)
+        # 5 seconds
         time.sleep(TIME_BETWEEN_PROBE)

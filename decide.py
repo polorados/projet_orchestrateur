@@ -79,7 +79,10 @@ def choose(links: list, current: str | None) -> str:
     gain = current_rtt - best_rtt
     if gain >= MIN_GAIN_MS and gain >= MIN_GAIN_RATIO * current_rtt:
         return best_ip
-    return current
+    if current:
+        return current
+    else:
+        return "error"
 
 
 def preferred(neighbors: list) -> str:
@@ -112,7 +115,10 @@ def decide(measures: dict, current: dict | None = None) -> dict:
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    if __doc__:
+        p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    else:
+        p = argparse.ArgumentParser()
     p.add_argument("input", nargs="?", help="fichier JSON de measure.py")
     p.add_argument("-o", "--output", help="fichier de sortie")
     args = p.parse_args()
