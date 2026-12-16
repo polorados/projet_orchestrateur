@@ -63,7 +63,7 @@ def wan_links(router: str) -> list[tuple[str, str]]:
 
 def parse_ping(output: str, count: int) -> list[float | None]:
     """Un RTT par paquet envoyé, None pour chaque paquet perdu."""
-    rtts = [] * count
+    rtts = [None] * count
     for seq, rtt in REPLY.findall(output):
         if int(seq) < count:
             rtts[int(seq)] = float(rtt)
