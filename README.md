@@ -45,3 +45,22 @@ FOLLOw-UP : implement this for different time scale (annual, monthly, daily, rea
  - `measure.py` finds the fastest links
  - based on a QoS preference `decide.py`, choose a link over another one.
  - `configure.py` sends the updates to the isp's
+
+Format des données : 
+ measure → decide: measurements
+{
+  "RTT_1797169315.36": {
+    "10.0.1.2": [0.110, 0.059, 0.069],
+    "10.0.2.2": [0.150, null, 0.061],
+    "10.0.3.2": [0.095, 0.070, 0.126]
+  }
+}
+
+decide → configure: decisions
+{
+  "edge-a": [
+    {"neighbor": "10.0.1.1", "local_pref": 100},
+    {"neighbor": "10.0.2.1", "local_pref": 200}
+  ],
+  "edge-b": [ ... ]
+}
