@@ -54,14 +54,17 @@ def docker_exec(node, *args, check=True):
 
 def configure_hosts():
     hosts = {
-        "host-a": ("192.168.1.2/24", "192.168.1.1"),
-        "host-b": ("192.168.2.2/24", "192.168.2.1"),
-        "host-c": ("192.168.3.2/24", "192.168.3.1"),
+        "host-a": ([("eth1", "192.168.1.2/24")], "192.168.1.1"),
+        "host-b": ([("eth1", "192.168.2.2/24")], "192.168.2.1"),
+        "host-c": ([("eth1", "192.168.3.2/24")], "192.168.3.1"),
+        "host-d": ([("eth1", "192.168.4.2/24")], "192.168.4.1"),
+        "host-e": ([("eth1", "192.168.5.2/24"), ("eth2", "192.168.6.2/24")], "192.168.5.1"),
     }
 
-    for host, (ip, gateway) in hosts.items():
-        docker_exec(host, "ip", "link", "set", "eth1", "up")
-        docker_exec(host, "ip", "addr", "add", ip, "dev", "eth1")
+    for host, (ifaces, gateway) in hosts.items():
+        for eth, ip in ifaces:
+            docker_exec(host, "ip", "link", "set", eth, "up")
+            docker_exec(host, "ip", "addr", "add", ip, "dev", eth)
         docker_exec(
             host,
             "ip",
@@ -84,7 +87,13 @@ def configure_hosts():
             "dev",
             "eth1",
         )
-    controller_ip = {"eth1":"1.1.1.2/30", "eth2":"2.2.2.2/30", "eth3":"3.3.3.2/30"}
+    controller_ip = {
+        "eth1": "1.1.1.2/30",
+        "eth2": "2.2.2.2/30",
+        "eth3": "3.3.3.2/30",
+        "eth4": "4.4.4.2/30",
+        "eth5": "5.5.5.2/30",
+    }
     # controller
     controller = "controller"
     for eth, ip in controller_ip.items():
@@ -108,7 +117,7 @@ def setup_ssh():
     """Lance sshd sur les edges et y autorise la clé du controller."""
     pubkey = docker_exec("controller", "cat", "/root/.ssh/id_ed25519.pub").stdout.strip()
 
-    for edge in ["edge-a", "edge-b", "edge-c"]:
+    for edge in ["edge-a", "edge-b", "edge-c", "edge-d", "edge-e"]:
         docker_exec(edge, "apk", "add", "--no-cache", "openssh-server")
         docker_exec(edge, "ssh-keygen", "-A")
         docker_exec(
@@ -174,6 +183,9 @@ def wait_for_bgp():
         tests = [
             ("host-a", "192.168.2.2"),
             ("host-a", "192.168.3.2"),
+            ("host-a", "192.168.4.2"),
+            ("host-a", "192.168.5.2"),
+            ("host-a", "192.168.6.2"),
             ("host-b", "192.168.3.2"),
         ]
 
@@ -207,13 +219,23 @@ def run_tests():
     tests = [
         ("host-a", "192.168.2.2", "host-b"),
         ("host-a", "192.168.3.2", "host-c"),
+        ("host-a", "192.168.4.2", "host-d"),
+        ("host-a", "192.168.5.2", "host-e (eth1)"),
+        ("host-a", "192.168.6.2", "host-e (eth2)"),
         ("host-b", "192.168.1.2", "host-a"),
         ("host-b", "192.168.3.2", "host-c"),
         ("host-c", "192.168.1.2", "host-a"),
         ("host-c", "192.168.2.2", "host-b"),
+        ("host-d", "192.168.5.2", "host-e (eth1)"),
+        ("host-e", "192.168.1.2", "host-a"),
         ("host-a", "10.10.10.1", "isp1 loopback"),
         ("host-a", "10.10.10.2", "isp2 loopback"),
+        ("host-a", "10.10.10.3", "isp3 loopback"),
+        ("host-a", "10.10.10.4", "isp4 loopback"),
+        ("host-a", "10.10.10.5", "isp5 loopback"),
         ("host-a", "10.10.10.12", "edge-b loopback"),
+        ("host-a", "10.10.10.14", "edge-d loopback"),
+        ("host-a", "10.10.10.15", "edge-e loopback"),
         ("host-c", "10.10.10.11", "edge-a loopback"),
         ("host-a", "10.0.4.1", "isp2-edge-b link"),
         ("host-b", "10.0.0.2", "isp1-isp2 link"),
