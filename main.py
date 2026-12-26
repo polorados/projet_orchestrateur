@@ -18,11 +18,15 @@ def step(current: dict) -> None:
         "edge-b": [ ... ]
     }
     """
-    decisions = decide(send_full_rtt_probe(BATCH_SIZE), current)
+    rtt = send_full_rtt_probe(BATCH_SIZE)
+    decisions = decide(rtt, current)
 
     # Ne configure que ce qui change : chaque passage relance un soft reset BGP
     changes = {r: n for r, n in decisions.items() if preferred(n) != current.get(r)}
-    for router in configure(changes):
+
+    updates = configure(changes)
+
+    for router in updates:
         new = preferred(changes[router])
         print(f"[{router}] lien préféré : {current.get(router)} -> {new}", flush=True)
         current[router] = new  # seulement si appliqué, sinon on réessaie au tour suivant

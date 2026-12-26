@@ -61,9 +61,9 @@ def wan_links(router: str) -> list[tuple[str, str]]:
     return links
 
 
-def parse_ping(output: str, count: int) -> list[float | None]:
+def parse_ping(output: str, count: int) -> list[float]:
     """Un RTT par paquet envoyé, None pour chaque paquet perdu."""
-    rtts = [None] * count
+    rtts = [0.0] * count
     for seq, rtt in REPLY.findall(output):
         if int(seq) < count:
             rtts[int(seq)] = float(rtt)
@@ -74,7 +74,7 @@ class EdgeUnreachable(Exception):
     """Le ping n'a pas pu être lancé sur l'edge (à ne pas confondre avec une perte)."""
 
 
-def ping_from(router: str, src: str, dst: str, count: int, use_docker: bool) -> list[float | None]:
+def ping_from(router: str, src: str, dst: str, count: int, use_docker: bool) -> list[float]:
     args = ["ping", "-I", src, "-c", str(count), "-W", "2", dst]
     if use_docker:
         result = docker_exec(router, *args, check=False)
